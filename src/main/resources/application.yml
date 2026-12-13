@@ -1,3 +1,6 @@
+jobqueue:
+  stream-key: jobs:stream
+  consumer-group: workers
 spring:
   application:
     name: distributed-job-queue
