@@ -7,16 +7,22 @@ import com.jobqueue.entity.JobStatus;
 import com.jobqueue.exception.JobNotFoundException;
 import com.jobqueue.queue.JobQueue;
 import com.jobqueue.repository.JobRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class JobService {
+
+    private static final Logger log = LoggerFactory.getLogger(JobService.class);
 
     private final JobRepository jobRepository;
     private final JobQueue jobQueue;
@@ -35,7 +41,19 @@ public class JobService {
         if (req.priority() != null) job.setPriority(req.priority());
         if (req.maxAttempts() != null) job.setMaxAttempts(req.maxAttempts());
         Job saved = jobRepository.save(job);
-        jobQueue.enqueue(saved.getId());
+        UUID jobId = saved.getId();
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    jobQueue.enqueue(jobId);
+                } catch (Exception e) {
+                    // The job is safely in Postgres as PENDING. A sweeper will re-enqueue it later.
+                    log.error("Failed to enqueue job {} after commit", jobId, e);
+                }
+            }
+        });
         return saved;
     }
 
