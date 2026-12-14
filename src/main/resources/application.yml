@@ -1,6 +1,10 @@
 jobqueue:
   stream-key: jobs:stream
   consumer-group: workers
+  worker:
+    enabled: true
+    concurrency: 4
+    block-ms: 2000
 spring:
   application:
     name: distributed-job-queue
