@@ -17,4 +17,9 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
     @Query(value = "SELECT * FROM jobs WHERE status = 'RETRY_WAIT' AND next_run_at <= now() " +
             "ORDER BY next_run_at LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
     List<Job> lockDueRetries(@Param("limit") int limit);
+
+    @Query(value = "SELECT * FROM jobs WHERE status = 'PENDING' " +
+            "AND updated_at < now() - (:ageSeconds * interval '1 second') " +
+            "ORDER BY updated_at LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    List<Job> lockStalePending(@Param("ageSeconds") long ageSeconds, @Param("limit") int limit);
 }

@@ -9,6 +9,12 @@ jobqueue:
   retry:
     base-delay-ms: 2000
     max-delay-ms: 60000
+  recovery:
+    interval-ms: 10000
+    idle-ms: 30000
+  sweeper:
+    interval-ms: 15000
+    min-age-seconds: 60
 spring:
   application:
     name: distributed-job-queue

@@ -41,11 +41,11 @@ public class JobWorker implements SmartLifecycle {
     private ExecutorService pool;
     private String consumerName;
 
-    public JobWorker(StringRedisTemplate redis, JobProcessor processor,JobQueue jobQueue,
-                     @Value("${jobqueue.stream-key}") String streamKey,
-                     @Value("${jobqueue.consumer-group}") String group,
-                     @Value("${jobqueue.worker.concurrency}") int concurrency,
-                     @Value("${jobqueue.worker.block-ms}") long blockMs) {
+    public JobWorker(StringRedisTemplate redis, JobProcessor processor, JobQueue jobQueue,
+            @Value("${jobqueue.stream-key}") String streamKey,
+            @Value("${jobqueue.consumer-group}") String group,
+            @Value("${jobqueue.worker.concurrency}") int concurrency,
+            @Value("${jobqueue.worker.block-ms}") long blockMs) {
         this.redis = redis;
         this.processor = processor;
         this.jobQueue = jobQueue;
@@ -75,19 +75,21 @@ public class JobWorker implements SmartLifecycle {
             try {
                 List<MapRecord<String, Object, Object>> records = redis.opsForStream().read(
                         consumer, options, StreamOffset.create(streamKey, ReadOffset.lastConsumed()));
-                if (records == null || records.isEmpty()) continue;
+                if (records == null || records.isEmpty())
+                    continue;
                 for (MapRecord<String, Object, Object> record : records) {
                     handle(record);
                 }
             } catch (Exception e) {
-                if (!running) break;
+                if (!running)
+                    break;
                 log.error("Worker loop error, retrying in 1s", e);
                 sleep(1000);
             }
         }
     }
 
-    private void handle(MapRecord<String, Object, Object> record) {
+    void handle(MapRecord<String, Object, Object> record) {
         UUID jobId = UUID.fromString(record.getValue().get("jobId").toString());
         try {
             Job job = processor.start(jobId);
@@ -137,11 +139,18 @@ public class JobWorker implements SmartLifecycle {
     }
 
     private static void sleep(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static String hostname() {
-        try { return InetAddress.getLocalHost().getHostName(); }
-        catch (Exception e) { return "worker"; }
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (Exception e) {
+            return "worker";
+        }
     }
 }

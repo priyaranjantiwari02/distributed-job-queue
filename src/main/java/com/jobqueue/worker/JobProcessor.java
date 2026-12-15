@@ -28,8 +28,8 @@ public class JobProcessor {
     private final long maxDelayMs;
 
     public JobProcessor(JobRepository jobRepository, List<JobHandler> handlerList,
-                        @Value("${jobqueue.retry.base-delay-ms}") long baseDelayMs,
-                        @Value("${jobqueue.retry.max-delay-ms}") long maxDelayMs) {
+            @Value("${jobqueue.retry.base-delay-ms}") long baseDelayMs,
+            @Value("${jobqueue.retry.max-delay-ms}") long maxDelayMs) {
         this.jobRepository = jobRepository;
         this.handlers = handlerList.stream()
                 .collect(Collectors.toMap(JobHandler::type, Function.identity()));
@@ -91,6 +91,22 @@ public class JobProcessor {
         jobRepository.save(job);
         log.warn("Job {} failed (attempt {}/{}), retrying in {} ms",
                 id, job.getAttempts(), job.getMaxAttempts(), delay);
+        return false;
+    }
+
+    /** True if the job crashed workers on every allowed attempt and is now dead. */
+    @Transactional
+    public boolean abandonIfExhausted(UUID id) {
+        Job job = jobRepository.findById(id).orElse(null);
+        if (job == null)
+            return false;
+        if (job.getStatus() == JobStatus.PROCESSING && job.getAttempts() >= job.getMaxAttempts()) {
+            job.setStatus(JobStatus.FAILED);
+            job.setErrorMessage("Worker crashed or timed out on every attempt");
+            job.setNextRunAt(null);
+            jobRepository.save(job);
+            return true;
+        }
         return false;
     }
 
