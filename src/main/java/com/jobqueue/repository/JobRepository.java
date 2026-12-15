@@ -7,7 +7,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import java.util.List;
 
 public interface JobRepository extends JpaRepository<Job, UUID> {
     Page<Job> findByStatus(JobStatus status, Pageable pageable);
+
+    @Query(value = "SELECT * FROM jobs WHERE status = 'RETRY_WAIT' AND next_run_at <= now() " +
+            "ORDER BY next_run_at LIMIT :limit FOR UPDATE SKIP LOCKED", nativeQuery = true)
+    List<Job> lockDueRetries(@Param("limit") int limit);
 }

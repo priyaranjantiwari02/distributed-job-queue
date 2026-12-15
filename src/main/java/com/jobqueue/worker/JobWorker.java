@@ -13,6 +13,7 @@ import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import com.jobqueue.queue.JobQueue;
 
 import java.net.InetAddress;
 import java.time.Duration;
@@ -30,6 +31,7 @@ public class JobWorker implements SmartLifecycle {
 
     private final StringRedisTemplate redis;
     private final JobProcessor processor;
+    private final JobQueue jobQueue;
     private final String streamKey;
     private final String group;
     private final int concurrency;
@@ -39,13 +41,14 @@ public class JobWorker implements SmartLifecycle {
     private ExecutorService pool;
     private String consumerName;
 
-    public JobWorker(StringRedisTemplate redis, JobProcessor processor,
+    public JobWorker(StringRedisTemplate redis, JobProcessor processor,JobQueue jobQueue,
                      @Value("${jobqueue.stream-key}") String streamKey,
                      @Value("${jobqueue.consumer-group}") String group,
                      @Value("${jobqueue.worker.concurrency}") int concurrency,
                      @Value("${jobqueue.worker.block-ms}") long blockMs) {
         this.redis = redis;
         this.processor = processor;
+        this.jobQueue = jobQueue;
         this.streamKey = streamKey;
         this.group = group;
         this.concurrency = concurrency;
@@ -94,7 +97,16 @@ public class JobWorker implements SmartLifecycle {
                     processor.complete(jobId, result);
                 } catch (Exception e) {
                     log.error("Job {} failed", jobId, e);
-                    processor.fail(jobId, String.valueOf(e.getMessage()));
+                    String msg = String.valueOf(e.getMessage());
+                    boolean dead = processor.fail(jobId, msg);
+                    if (dead) {
+                        try {
+                            jobQueue.deadLetter(jobId, msg);
+                        } catch (Exception dlqError) {
+                            // Postgres already says FAILED, which is the source of truth
+                            log.error("Could not write job {} to the DLQ", jobId, dlqError);
+                        }
+                    }
                 }
             }
             // Ack only after the final status is in Postgres

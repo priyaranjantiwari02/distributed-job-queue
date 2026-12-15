@@ -15,11 +15,20 @@ public class JobQueue {
 
     private final StringRedisTemplate redis;
     private final String streamKey;
+    private final String dlqKey;
 
     public JobQueue(StringRedisTemplate redis,
-                    @Value("${jobqueue.stream-key}") String streamKey) {
+            @Value("${jobqueue.stream-key}") String streamKey,
+            @Value("${jobqueue.dlq-key}") String dlqKey) {
         this.redis = redis;
         this.streamKey = streamKey;
+        this.dlqKey = dlqKey;
+    }
+
+    public void deadLetter(UUID jobId, String error) {
+        redis.opsForStream().add(StreamRecords
+                .string(Map.of("jobId", jobId.toString(), "error", error == null ? "" : error))
+                .withStreamKey(dlqKey));
     }
 
     public String enqueue(UUID jobId) {

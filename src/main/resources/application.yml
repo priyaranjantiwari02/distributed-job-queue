@@ -1,10 +1,14 @@
 jobqueue:
   stream-key: jobs:stream
+  dlq-key: jobs:dlq
   consumer-group: workers
   worker:
     enabled: true
     concurrency: 4
     block-ms: 2000
+  retry:
+    base-delay-ms: 2000
+    max-delay-ms: 60000
 spring:
   application:
     name: distributed-job-queue
