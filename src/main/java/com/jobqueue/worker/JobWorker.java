@@ -36,12 +36,14 @@ public class JobWorker implements SmartLifecycle {
     private final String group;
     private final int concurrency;
     private final long blockMs;
+    private final JobMetrics metrics;
 
     private volatile boolean running = false;
     private ExecutorService pool;
     private String consumerName;
 
     public JobWorker(StringRedisTemplate redis, JobProcessor processor, JobQueue jobQueue,
+            JobMetrics metrics,
             @Value("${jobqueue.stream-key}") String streamKey,
             @Value("${jobqueue.consumer-group}") String group,
             @Value("${jobqueue.worker.concurrency}") int concurrency,
@@ -49,6 +51,7 @@ public class JobWorker implements SmartLifecycle {
         this.redis = redis;
         this.processor = processor;
         this.jobQueue = jobQueue;
+        this.metrics = metrics;
         this.streamKey = streamKey;
         this.group = group;
         this.concurrency = concurrency;
@@ -94,20 +97,26 @@ public class JobWorker implements SmartLifecycle {
         try {
             Job job = processor.start(jobId);
             if (job != null) {
+                long t0 = System.nanoTime();
                 try {
                     var result = processor.run(job);
+                    metrics.processing.record(System.nanoTime() - t0, TimeUnit.NANOSECONDS);
                     processor.complete(jobId, result);
+                    metrics.completed.increment();
                 } catch (Exception e) {
+                    metrics.processing.record(System.nanoTime() - t0, TimeUnit.NANOSECONDS);
                     log.error("Job {} failed", jobId, e);
                     String msg = String.valueOf(e.getMessage());
                     boolean dead = processor.fail(jobId, msg);
                     if (dead) {
+                        metrics.dead.increment();
                         try {
                             jobQueue.deadLetter(jobId, msg);
                         } catch (Exception dlqError) {
-                            // Postgres already says FAILED, which is the source of truth
                             log.error("Could not write job {} to the DLQ", jobId, dlqError);
                         }
+                    } else {
+                        metrics.retried.increment();
                     }
                 }
             }
@@ -121,12 +130,17 @@ public class JobWorker implements SmartLifecycle {
 
     @Override
     public void stop() {
+        log.info("Worker stopping: no new jobs, finishing in-flight work");
         running = false;
         if (pool != null) {
-            pool.shutdown();
+            pool.shutdown(); // stop accepting work, do NOT interrupt running jobs
             try {
-                pool.awaitTermination(10, TimeUnit.SECONDS);
+                if (!pool.awaitTermination(30, TimeUnit.SECONDS)) {
+                    log.warn("In-flight jobs did not finish in 30s; interrupting. Recovery will re-run them.");
+                    pool.shutdownNow();
+                }
             } catch (InterruptedException e) {
+                pool.shutdownNow();
                 Thread.currentThread().interrupt();
             }
         }

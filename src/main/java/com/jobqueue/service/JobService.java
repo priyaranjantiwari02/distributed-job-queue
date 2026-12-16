@@ -7,6 +7,7 @@ import com.jobqueue.entity.JobStatus;
 import com.jobqueue.exception.JobNotFoundException;
 import com.jobqueue.queue.JobQueue;
 import com.jobqueue.repository.JobRepository;
+import com.jobqueue.worker.JobMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
@@ -26,10 +27,12 @@ public class JobService {
 
     private final JobRepository jobRepository;
     private final JobQueue jobQueue;
+    private final JobMetrics metrics;
 
-    public JobService(JobRepository jobRepository, JobQueue jobQueue) {
+    public JobService(JobRepository jobRepository, JobQueue jobQueue, JobMetrics metrics) {
         this.jobRepository = jobRepository;
         this.jobQueue = jobQueue;
+        this.metrics = metrics; 
     }
 
     @Transactional
@@ -38,14 +41,17 @@ public class JobService {
         job.setType(req.type());
         job.setPayload(req.payload());
         job.setStatus(JobStatus.PENDING);
-        if (req.priority() != null) job.setPriority(req.priority());
-        if (req.maxAttempts() != null) job.setMaxAttempts(req.maxAttempts());
+        if (req.priority() != null)
+            job.setPriority(req.priority());
+        if (req.maxAttempts() != null)
+            job.setMaxAttempts(req.maxAttempts());
         Job saved = jobRepository.save(job);
         UUID jobId = saved.getId();
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                metrics.submitted.increment();
                 try {
                     jobQueue.enqueue(jobId);
                 } catch (Exception e) {
