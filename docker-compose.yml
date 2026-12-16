@@ -15,6 +15,41 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  api:
+    build: .
+    container_name: jobqueue-api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/jobqueue
+      SPRING_DATA_REDIS_HOST: redis
+      JOBQUEUE_WORKER_ENABLED: "false"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/jobqueue
+      SPRING_DATA_REDIS_HOST: redis
+      JOBQUEUE_WORKER_ENABLED: "true"
+    stop_grace_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus
+    container_name: jobqueue-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
 
   redis:
     image: redis:7

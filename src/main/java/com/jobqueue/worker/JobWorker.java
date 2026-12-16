@@ -122,6 +122,9 @@ public class JobWorker implements SmartLifecycle {
             }
             // Ack only after the final status is in Postgres
             redis.opsForStream().acknowledge(streamKey, group, record.getId());
+            // Safe to delete: Postgres holds the durable record, so the stream only tracks
+            // unfinished work
+            redis.opsForStream().delete(streamKey, record.getId());
         } catch (Exception e) {
             // No ack: the message stays pending so it can be recovered
             log.error("Could not finish handling job {}; leaving it pending", jobId, e);
