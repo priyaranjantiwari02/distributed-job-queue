@@ -36,6 +36,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/jobqueue
       SPRING_DATA_REDIS_HOST: redis
       JOBQUEUE_WORKER_ENABLED: "true"
+      JOBQUEUE_SWEEPER_MIN_AGE_SECONDS: "3600"
+      JOBQUEUE_WORKER_CONCURRENCY: "8"
     stop_grace_period: 40s
     depends_on:
       postgres:
