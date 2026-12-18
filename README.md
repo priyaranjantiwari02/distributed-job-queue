@@ -95,6 +95,8 @@ One image runs in two roles, chosen by `JOBQUEUE_WORKER_ENABLED`:
 
 Prometheus is at http://localhost:9090.
 
+The database password (`jobqueue`) in `docker-compose.yml` and `application.yml` is for local development only.
+
 ### Local development without containers
 
 ```bash
@@ -103,6 +105,15 @@ docker compose up -d postgres redis
 ```
 
 Do not run this while the `api` container is up, because both use port 8080.
+
+### Tests
+
+The existing test loads the full Spring context, so it needs a live database and Redis. Start them first:
+
+```bash
+docker compose up -d postgres redis
+./mvnw test
+```
 
 ## API
 
@@ -201,7 +212,7 @@ Near-linear scaling: throughput is `workers x threads / seconds per job`, and la
 - **Duplicate execution is possible.** A job that runs longer than `recovery.idle-ms` is claimed by recovery while still running. The sweeper can also enqueue a job already in the stream if the backlog exceeds its age threshold. Handlers must be idempotent. A conditional `PENDING -> PROCESSING` update would close the second gap.
 - **Dual write window.** A crash between the Postgres commit and the Redis enqueue leaves a `PENDING` job until the sweeper finds it. The outbox pattern would remove the window.
 - **Single scheduler thread.** A long recovered job delays the retry promoter. A dedicated scheduler pool would fix this.
-- **The `DELETE`d stream entries lose Redis-side history.** Postgres remains the audit trail.
+- **Finished stream entries are deleted.** Redis keeps no history of completed jobs. Postgres is the audit trail.
 
 ## Possible improvements
 
@@ -212,7 +223,7 @@ Near-linear scaling: throughput is `workers x threads / seconds per job`, and la
 5. Run Postgres on its own host and tune the connection pool.
 6. Integration tests with Testcontainers.
 
-## Design decisions to be able to explain
+## Design decisions
 
 1. **Why Redis Streams instead of a List?** Consumer groups, acknowledgements, a pending list and reclaim. A List forgets an item once it is popped, so a crashing worker loses the job.
 2. **Why both Redis and Postgres?** Redis distributes work quickly. Postgres is the durable record and holds the retry schedule, so a Redis loss cannot lose job state.
